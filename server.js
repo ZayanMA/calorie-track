@@ -12,15 +12,30 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const DEFAULT_GOALS = { calories: 2200, protein: 150, carbs: 250, fat: 70 };
 
+// Who is calling: Cloudflare Access puts the signed-in email on every request it
+// lets through. The server only listens on localhost, so only cloudflared can
+// reach it and the header can be trusted. DEV_USER stands in when running locally.
+const DEV_USER = process.env.DEV_USER || '';
+// Data from before users existed belongs to OWNER_EMAIL if set, otherwise to
+// the first person who signs in.
+const OWNER_EMAIL = (process.env.OWNER_EMAIL || '').toLowerCase();
+
 // ---------- storage ----------
+// Shape: { entries: [{ user, ... }], users: { [email]: { goals, createdAt } }, legacyGoals? }
 function load() {
+  let raw = {};
   try {
-    const db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-    return { entries: db.entries || [], goals: { ...DEFAULT_GOALS, ...db.goals } };
+    raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
   } catch (e) {
-    if (e.code !== 'ENOENT') console.error('Failed to read data file:', e.message);
-    return { entries: [], goals: { ...DEFAULT_GOALS } };
+    if (e.code !== 'ENOENT') {
+      console.error('Failed to read data file:', e.message);
+      process.exit(1); // don't start (and later overwrite) on a corrupt file
+    }
   }
+  const db = { entries: raw.entries || [], users: raw.users || {} };
+  if (!raw.users && raw.goals) db.legacyGoals = raw.goals; // single-user format
+  if (raw.legacyGoals) db.legacyGoals = raw.legacyGoals;
+  return db;
 }
 
 let db = load();
@@ -30,6 +45,25 @@ function save() {
   const tmp = DATA_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
   fs.renameSync(tmp, DATA_FILE); // atomic replace
+}
+
+function currentUser(req) {
+  const email = String(req.headers['cf-access-authenticated-user-email'] || DEV_USER).trim().toLowerCase();
+  if (!email) return null;
+  if (!db.users[email]) {
+    db.users[email] = { goals: { ...DEFAULT_GOALS }, createdAt: new Date().toISOString() };
+    const isOwner = OWNER_EMAIL ? email === OWNER_EMAIL : Object.keys(db.users).length === 1;
+    if (isOwner) {
+      let n = 0;
+      for (const e of db.entries) if (!e.user) { e.user = email; n++; }
+      if (db.legacyGoals) db.users[email].goals = { ...DEFAULT_GOALS, ...db.legacyGoals };
+      delete db.legacyGoals;
+      console.log(`Assigned ${n} existing entries and goals to ${email}`);
+    }
+    console.log(`New user: ${email}`);
+    save();
+  }
+  return email;
 }
 
 // ---------- helpers ----------
@@ -73,10 +107,11 @@ function validateEntry(b) {
 }
 
 // Distinct recently used foods, newest first — powers the "quick add" autocomplete.
-function recentFoods(limit = 50) {
+function recentFoods(user, limit = 50) {
   const seen = new Map();
   for (let i = db.entries.length - 1; i >= 0 && seen.size < limit; i--) {
     const e = db.entries[i];
+    if (e.user !== user) continue;
     const key = e.name.toLowerCase();
     if (!seen.has(key)) {
       seen.set(key, { name: e.name, calories: e.calories, protein: e.protein, carbs: e.carbs, fat: e.fat });
@@ -88,19 +123,25 @@ function recentFoods(limit = 50) {
 // ---------- API ----------
 async function api(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
+  const user = currentUser(req);
+  if (!user) return send(res, 401, { error: 'Not signed in' });
+  const goals = db.users[user].goals;
+
+  if (parts[1] === 'me' && req.method === 'GET') return send(res, 200, { email: user });
 
   if (parts[1] === 'entries' && parts.length === 2) {
     if (req.method === 'GET') {
       const date = url.searchParams.get('date');
       if (!isDate(date)) return send(res, 400, { error: 'Invalid date' });
       const eaten = (e) => e.eatenAt || e.createdAt; // older entries predate eatenAt
-      const list = db.entries.filter((e) => e.date === date).sort((a, b) => eaten(a).localeCompare(eaten(b)));
+      const list = db.entries.filter((e) => e.user === user && e.date === date).sort((a, b) => eaten(a).localeCompare(eaten(b)));
       return send(res, 200, list);
     }
     if (req.method === 'POST') {
       const { entry, error } = validateEntry(await readBody(req));
       if (error) return send(res, 400, { error });
       entry.id = crypto.randomUUID();
+      entry.user = user;
       entry.createdAt = new Date().toISOString();
       db.entries.push(entry);
       save();
@@ -109,7 +150,7 @@ async function api(req, res, url) {
   }
 
   if (parts[1] === 'entries' && parts.length === 3) {
-    const idx = db.entries.findIndex((e) => e.id === parts[2]);
+    const idx = db.entries.findIndex((e) => e.id === parts[2] && e.user === user);
     if (idx === -1) return send(res, 404, { error: 'Not found' });
     if (req.method === 'PUT') {
       const { entry, error } = validateEntry(await readBody(req));
@@ -126,16 +167,16 @@ async function api(req, res, url) {
   }
 
   if (parts[1] === 'goals' && parts.length === 2) {
-    if (req.method === 'GET') return send(res, 200, db.goals);
+    if (req.method === 'GET') return send(res, 200, goals);
     if (req.method === 'PUT') {
       const b = await readBody(req);
-      for (const k of Object.keys(DEFAULT_GOALS)) if (k in b) db.goals[k] = num(b[k]);
+      for (const k of Object.keys(DEFAULT_GOALS)) if (k in b) goals[k] = num(b[k]);
       save();
-      return send(res, 200, db.goals);
+      return send(res, 200, goals);
     }
   }
 
-  if (parts[1] === 'foods' && req.method === 'GET') return send(res, 200, recentFoods());
+  if (parts[1] === 'foods' && req.method === 'GET') return send(res, 200, recentFoods(user));
 
   send(res, 404, { error: 'Not found' });
 }

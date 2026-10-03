@@ -213,6 +213,8 @@ setInterval(checkRollover, 60_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkRollover(); });
 
 (async () => {
+  const me = await api('/me');
+  $('#who').textContent = `Signed in as ${me.email}`;
   state.goals = await api('/goals');
   await Promise.all([loadDay(), loadFoods()]);
 })();

@@ -5,6 +5,7 @@ calories, protein, carbs and fat, and it adds them up into a daily total
 measured against your goals.
 Each day starts empty, and previous days stay browsable with the ‹ › arrows.
 
+- Multiple users, identified by Cloudflare Access (no separate login)
 - Zero dependencies: plain Node (>= 18) and one static page
 - Data lives in `data/db.json` (gitignored)
 - Foods you've logged before autocomplete and fill in their macros
@@ -13,11 +14,23 @@ Each day starts empty, and previous days stay browsable with the ‹ › arrows.
 ## Run locally
 
 ```bash
-npm start            # http://127.0.0.1:4100
+DEV_USER=me@example.com npm start   # http://127.0.0.1:4100
 ```
 
 Env vars: `PORT` (default 4100), `HOST` (default 127.0.0.1), `DATA_FILE`
-(default `./data/db.json`).
+(default `./data/db.json`), `DEV_USER` (email to act as when running locally),
+`OWNER_EMAIL` (who gets data from before users existed; default: first sign-in).
+
+## Users
+
+Each person's entries and goals are keyed by the email Cloudflare Access sends
+in the `Cf-Access-Authenticated-User-Email` header. To add someone, add their
+email to the Access policy for the hostname; they get a fresh, empty tracker
+on first visit. The server binds to localhost so only `cloudflared` can reach
+it, which is what makes trusting that header safe. Don't expose port 4100
+directly. Requests without the header get a 401.
+
+Locally there's no Access, so run `DEV_USER=you@example.com npm start`.
 
 ## Deploy (Raspberry Pi + Cloudflare Tunnel)
 
