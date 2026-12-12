@@ -72,10 +72,17 @@
   <dialog id="food-dialog">
     <form id="food-form" autocomplete="off" novalidate role="presentation">
       <h2 id="food-title">Add food</h2>
-      <label class="field">
-        <span>Name</span>
-        <input name="food" list="foods" placeholder="e.g. Chicken wrap" maxlength="100" enterkeyhint="next" autocomplete="off" autocapitalize="sentences" spellcheck="false">
-      </label>
+      <div class="field">
+        <label for="food-name">Name</label>
+        <div class="name-row">
+          <input id="food-name" name="food" list="foods" placeholder="e.g. 2 eggs" maxlength="100" enterkeyhint="next" autocomplete="off" autocapitalize="sentences" spellcheck="false">
+          <button type="button" class="ask-ai" id="ask-ai" title="Fill in macros with AI">
+            <svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.9L19 9.7l-5.2 1.8L12 16.4l-1.8-4.9L5 9.7l5.2-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"/></svg>
+            <span>Ask AI</span>
+          </button>
+        </div>
+        <small class="ai-note" id="ai-note" hidden></small>
+      </div>
       <div class="grid">
         <label class="field"><span>Calories</span><input name="calories" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="0"></label>
         <label class="field"><span>Protein (g)</span><input name="protein" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="0"></label>

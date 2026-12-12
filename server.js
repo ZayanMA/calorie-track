@@ -4,6 +4,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const ai = require('./ai');
 
 const PORT = Number(process.env.PORT) || 4100;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -178,6 +179,16 @@ async function api(req, res, url) {
 
   if (parts[1] === 'foods' && req.method === 'GET') return send(res, 200, recentFoods(user));
 
+  if (parts[1] === 'lookup' && req.method === 'POST') {
+    const b = await readBody(req);
+    try {
+      return send(res, 200, await ai.lookup(b.query));
+    } catch (e) {
+      console.error('AI lookup failed:', e.message);
+      return send(res, 502, { error: e.message });
+    }
+  }
+
   send(res, 404, { error: 'Not found' });
 }
 
@@ -223,4 +234,7 @@ http
       send(res, 400, { error: e.message });
     }
   })
-  .listen(PORT, HOST, () => console.log(`Calorie tracker listening on http://${HOST}:${PORT}`));
+  .listen(PORT, HOST, () => {
+    console.log(`Calorie tracker listening on http://${HOST}:${PORT}`);
+    console.log(`AI lookup: claude CLI ${ai.findClaude() || 'NOT FOUND (install it or set CLAUDE_BIN)'}`);
+  });

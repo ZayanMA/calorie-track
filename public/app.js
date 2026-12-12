@@ -116,6 +116,7 @@ function openFood(entry = null) {
   editing = entry;
   form.reset();
   $('#food-error').hidden = true;
+  $('#ai-note').hidden = true;
   $('#food-title').textContent = entry ? 'Edit food' : 'Add food';
   $('#food-submit').textContent = entry ? 'Save' : 'Add';
   $('#delete-food').hidden = !entry;
@@ -136,6 +137,35 @@ form.food.addEventListener('input', () => {
   const f = state.foods.find((x) => x.name.toLowerCase() === form.food.value.trim().toLowerCase());
   if (f) for (const k of KEYS) form[k].value = f[k] || '';
 });
+
+// Ask Claude (via the server's Claude Code CLI) for the macros of what's typed in Name.
+const askBtn = $('#ask-ai');
+const aiNote = $('#ai-note');
+askBtn.onclick = async () => {
+  const query = form.food.value.trim();
+  if (!query) { form.food.focus(); return; }
+  askBtn.disabled = true;
+  askBtn.classList.add('busy');
+  aiNote.hidden = false;
+  aiNote.classList.remove('err');
+  aiNote.textContent = 'Asking AI…';
+  try {
+    const r = await api('/lookup', { method: 'POST', body: { query } });
+    if (form.food.value.trim() === query) {
+      form.food.value = r.name || query;
+      for (const k of KEYS) form[k].value = r[k] || '';
+      aiNote.textContent = `AI estimate${r.serving ? ` for ${r.serving}` : ''}. Check before adding.`;
+    } else {
+      aiNote.hidden = true; // they changed the name meanwhile
+    }
+  } catch (e) {
+    aiNote.classList.add('err');
+    aiNote.textContent = e.message;
+  } finally {
+    askBtn.disabled = false;
+    askBtn.classList.remove('busy');
+  }
+};
 
 form.addEventListener('submit', async (ev) => {
   ev.preventDefault();

@@ -4,7 +4,8 @@
   "description": "Simple self-hosted daily calorie and macro tracker",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "check-ai": "node ai.js"
   },
   "engines": {
     "node": ">=18"

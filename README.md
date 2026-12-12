@@ -9,6 +9,8 @@ Each day starts empty, and previous days stay browsable with the ‹ › arrows.
 - Zero dependencies: plain Node (>= 18) and one static page
 - Data lives in `data/db.json` (gitignored)
 - Foods you've logged before autocomplete and fill in their macros
+- **Ask AI**: type a food ("2 eggs", "150g chicken breast") and it fills in the macros,
+  using the Claude Code CLI on the server (your Claude subscription, no API key)
 - Light/dark theme follows the device; prompts to install as a home-screen app
 
 ## Run locally
@@ -59,6 +61,24 @@ application.
 
 Update: `cd ~/calorie-track && git pull && sudo systemctl restart calorie-track`.
 
+### Ask AI (Claude Code CLI)
+
+The lookup shells out to `claude -p` as the service user, so that user needs
+the Claude Code CLI installed and logged in to your Claude account. As that
+user (not root), run:
+
+```bash
+bash ~/calorie-track/deploy/setup-ai.sh
+```
+
+It installs the CLI if missing, signs you in if needed, and runs a real lookup
+the same way the server does. Then `sudo systemctl restart calorie-track`.
+Check it any time with `npm run check-ai -- "2 eggs"`.
+
+The server finds `claude` on PATH or in `~/.local/bin`; set `CLAUDE_BIN` if
+it lives elsewhere. `AI_MODEL` picks the model (default `sonnet`),
+`AI_TIMEOUT_MS` the timeout (default 60000). Results are cached in memory.
+
 ## API
 
 | Method | Path | |
@@ -68,3 +88,4 @@ Update: `cd ~/calorie-track && git pull && sudo systemctl restart calorie-track`
 | PUT / DELETE | `/api/entries/:id` | edit / remove |
 | GET / PUT | `/api/goals` | daily targets |
 | GET | `/api/foods` | recently used foods |
+| POST | `/api/lookup` | `{query}` → AI estimate `{name, serving, calories, protein, carbs, fat}` |
